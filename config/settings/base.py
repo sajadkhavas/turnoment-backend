@@ -66,7 +66,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -120,6 +120,10 @@ OTP_SENDER_BACKEND = os.getenv(
     "OTP_SENDER_BACKEND",
     "apps.accounts.otp.DisabledOtpSender",
 )
+KAVENEGAR_API_KEY = os.getenv("KAVENEGAR_API_KEY", "")
+KAVENEGAR_VERIFY_TEMPLATE = os.getenv("KAVENEGAR_VERIFY_TEMPLATE", "")
+KAVENEGAR_API_KEY = os.getenv("KAVENEGAR_API_KEY", "")
+KAVENEGAR_VERIFY_TEMPLATE = os.getenv("KAVENEGAR_VERIFY_TEMPLATE", "")
 OTP_CODE_TTL_SECONDS = int(os.getenv("OTP_CODE_TTL_SECONDS", "300"))
 OTP_RESEND_COOLDOWN_SECONDS = int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60"))
 OTP_REQUEST_WINDOW_SECONDS = int(os.getenv("OTP_REQUEST_WINDOW_SECONDS", "900"))
@@ -168,3 +172,18 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
 }
+
+
+PUSH_VAPID_PUBLIC_KEY = os.getenv("PUSH_VAPID_PUBLIC_KEY", "")
+PUSH_VAPID_PRIVATE_KEY = os.getenv("PUSH_VAPID_PRIVATE_KEY", "")
+PUSH_VAPID_SUBJECT = os.getenv("PUSH_VAPID_SUBJECT", "")
+PUSH_ALLOWED_HOSTS = csv_env(
+    "PUSH_ALLOWED_HOSTS",
+    "fcm.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com",
+)
+NOTIFICATION_SMS_BACKEND = os.getenv(
+    "NOTIFICATION_SMS_BACKEND", "apps.notifications.delivery.DisabledSmsSender",
+)
+
+# Explicit bank destination/instructions; never fabricate a merchant or account.
+ORGANIZER_PAYMENT_INSTRUCTIONS = os.getenv("ORGANIZER_PAYMENT_INSTRUCTIONS", "")

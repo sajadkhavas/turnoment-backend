@@ -12,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.avatars import profile_avatar
 from apps.achievements.models import AchievementDefinition, AchievementProgress
 from apps.challenges.integrations import player_challenge_stats
 from apps.challenges.models import Challenge
@@ -361,12 +362,13 @@ def build_dashboard(user):
             "primaryGameId": primary_game_id, "primaryGame": primary_game_name,
             "statusLabel": "بازیکن فعال" if user.is_active else "غیرفعال",
             "avatarInitials": name[:2].upper(),
+            "avatarUrl": profile_avatar(profile.avatar_key) if profile else None,
         },
         "snapshot": {
             "tournamentRating": tournament_rating, "tournamentRank": tournament_rank,
             "challengeRating": challenge_rating,
             "finalizedMatches": stats.finalized_valid_matches,
-            "tournamentWins": wins, "ratingHistory": history,
+            "tournamentWins": wins, "ratingHistory": _real_elo_history(user, scope),
         },
         "challengeProgress": {
             "finalizedMatches": stats.finalized_valid_matches,
@@ -394,3 +396,48 @@ class MyDashboardView(APIView):
         if request.query_params:
             return Response({"error": {"code": "unexpected_dashboard_query"}}, status=400)
         return Response(build_dashboard(request.user))
+
+
+
+def _real_elo_history(user, scope, limit=30):
+    """Read chronological Elo from authoritative applied match events."""
+
+    from django.db.models import Q
+    from apps.rankings.models import AppliedMatchEvent
+
+    if scope is None:
+        return []
+
+    events = list(
+        AppliedMatchEvent.objects.filter(
+            game_id=scope.game_id,
+            season_id=scope.season_id,
+            kind=scope.kind,
+        ).filter(
+            Q(user_a_id=user.pk) |
+            Q(user_b_id=user.pk)
+        ).order_by(
+            "-finalized_at",
+            "-applied_at",
+            "-source_event_id",
+        )[:limit]
+    )
+
+    if not events:
+        return []
+
+    events.reverse()
+
+    def before(event):
+        if event.user_a_id == user.pk:
+            return event.rating_a_before
+        return event.rating_b_before
+
+    def after(event):
+        if event.user_a_id == user.pk:
+            return event.rating_a_after
+        return event.rating_b_after
+
+    return [before(events[0])] + [
+        after(event) for event in events
+    ]

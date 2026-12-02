@@ -63,7 +63,7 @@ def test_public_directory_and_detail_match_strict_frozen_contract_and_privacy(ce
     item = response.data["items"][0]
     assert item["publicId"] == center.public_id
     assert item["equipmentLabels"] == ["PlayStation 5"]
-    assert item["upcomingTournamentCount"] is None
+    assert item["upcomingTournamentCount"] == 0
     assert set(item) == {
         "centerId", "publicId", "publicationState", "name", "verified", "city",
         "district", "summary", "equipmentLabels", "coverImage", "upcomingTournamentCount"

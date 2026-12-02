@@ -48,11 +48,13 @@ class RegisterBody(serializers.Serializer):
 
 
 def _tournament(identifier):
+    from apps.tournaments.public import public_tournaments
+
     try:
         identifier_id = uuid.UUID(identifier)
     except (ValueError, TypeError):
-        return get_object_or_404(Tournament, slug=identifier)
-    return get_object_or_404(Tournament, pk=identifier_id)
+        return get_object_or_404(public_tournaments(), slug=identifier)
+    return get_object_or_404(public_tournaments(), pk=identifier_id)
 
 
 def _error_fields(errors):

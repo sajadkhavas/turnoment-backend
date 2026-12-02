@@ -1,4 +1,5 @@
 import re
+import uuid
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -159,6 +160,26 @@ def resolve_dispute(dispute_id, operator, *, decision, summary):
     if decision == "adjusted":
         raise ValidationError("Adjusted scores require a separate explicit reviewed command")
     if decision == "voided":
+        if match.source_kind == Match.Source.TOURNAMENT:
+            from apps.brackets.organizer import sync_voided
+            sync_voided(match)
+        if match.source_kind == Match.Source.CHALLENGE:
+            from apps.challenges.models import Challenge
+            from apps.challenges.services import record_finalized_match
+
+            try:
+                challenge_id = uuid.UUID(match.source_id)
+            except (ValueError, TypeError, AttributeError):
+                challenge_id = None
+            challenge = Challenge.objects.filter(pk=challenge_id).first() if challenge_id else None
+            if challenge is not None:
+                record_finalized_match(
+                    str(challenge.pk),
+                    str(match.pk),
+                    challenger_outcome="void",
+                    score_label="لغو شده",
+                    completed_at=timezone.now(),
+                )
         match.state = Match.State.CANCELLED
         match.revision += 1
         match.save(update_fields=["state", "revision"])

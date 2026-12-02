@@ -13,6 +13,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.gaming_resources.models import Equipment, OpeningHour, Station
+from apps.gaming_resources.photos import center_cover, center_gallery
+from apps.tournaments.public import center_summary, center_tournaments
 
 from ..models import CenterMembership, City, GamingCenter
 from ..services import RateLimitExceeded, receive_host_application
@@ -47,8 +49,8 @@ def _center_item(center):
         "district": center.district,
         "summary": center.summary,
         "equipmentLabels": _labels(center, 12),
-        "coverImage": center.cover_image or None,
-        "upcomingTournamentCount": center.upcoming_tournament_count,
+        "coverImage": center_cover(center),
+        "upcomingTournamentCount": center_tournaments(center).count(),
     }
 
 
@@ -122,16 +124,12 @@ class CenterDetailView(APIView):
             **_center_item(center),
             "description": center.description,
             "equipmentLabels": _labels(center),
-            "galleryImages": list(
-                center.gallery.filter(is_public=True).order_by("position")
-                .values_list("image_url", flat=True)[:8]
-            ),
+            "galleryImages": center_gallery(center),
             "publicAddress": address,
             "publicPhone": center.business_phone if center.show_phone else None,
             "openingHours": hours,
             "mapUrl": center.map_url if center.show_map else None,
-            # Seam for B05; never manufacture a tournament or authoritative zero.
-            "tournaments": [],
+            "tournaments": [center_summary(t) for t in center_tournaments(center)[:8]],
         })
 
 
@@ -210,10 +208,11 @@ class CenterStaffView(APIView):
 
     def get(self, request, center_id):
         center, _ = _scope(request, center_id, EDIT_ROLES)
-        records = center.memberships.order_by("joined_at")
+        records = center.memberships.select_related("user__player_profile").order_by("joined_at")
         return Response({
             "items": [{"membershipId": str(m.id), "userId": str(m.user_id),
-                       "role": m.role, "active": m.is_active} for m in records]
+                       "role": m.role, "active": m.is_active,
+                       "name": getattr(getattr(m.user,"player_profile",None),"gamer_tag","") or str(m.user_id)} for m in records]
         })
 
     @transaction.atomic
@@ -224,12 +223,23 @@ class CenterStaffView(APIView):
         role = request.data.get("role")
         if role not in [CenterMembership.Role.MANAGER, CenterMembership.Role.STAFF]:
             return Response({"role": ["Only manager/staff can be assigned."]}, status=400)
-        try:
-            user_id = uuid.UUID(str(user_id))
-        except (ValueError, TypeError):
-            return Response({"userId": ["Invalid identifier."]}, status=400)
         from django.contrib.auth import get_user_model
-        user = get_object_or_404(get_user_model(), pk=user_id, is_active=True)
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        if set(request.data) == {"userPhone", "role"}:
+            from apps.accounts.phone import normalize_iran_mobile
+            try:
+                phone = normalize_iran_mobile(request.data["userPhone"])
+            except (DjangoValidationError, TypeError, AttributeError):
+                return Response({"userPhone":["Invalid phone."]}, status=400)
+            user = get_object_or_404(get_user_model(), phone=phone, is_active=True)
+        elif set(request.data) == {"userId", "role"}:
+            try:
+                user_id = uuid.UUID(str(user_id))
+            except (ValueError, TypeError):
+                return Response({"userId": ["Invalid identifier."]}, status=400)
+            user = get_object_or_404(get_user_model(), pk=user_id, is_active=True)
+        else:
+            return Response({"detail":"Provide one account identifier and role."}, status=400)
         if CenterMembership.objects.filter(center=center, user=user).exists():
             return Response({"detail": "Membership already exists."}, status=409)
         membership = CenterMembership.objects.create(center=center, user=user, role=role)
@@ -414,6 +424,8 @@ class CenterStationDetailView(APIView):
         )
         if set(request.data) != {"state"} or request.data["state"] not in Station.State.values:
             return Response({"state": ["Invalid station state."]}, status=400)
+        if request.data["state"] != "active" and station.assigned_matches.filter(official_match__state="live").exists():
+            return Response({"detail":"Finish active station matches before disabling this station."},status=409)
         station.state = request.data["state"]
         station.save(update_fields=["state"])
         return Response({"stationId": str(station.id), "state": station.state})
@@ -424,5 +436,7 @@ class CenterStationDetailView(APIView):
         station = get_object_or_404(
             Station.objects.select_for_update(), pk=station_id, center=center
         )
+        if station.assigned_matches.exists():
+            return Response({"detail":"This station has match history; disable it instead."},status=409)
         station.delete()
         return Response(status=204)

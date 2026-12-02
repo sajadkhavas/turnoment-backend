@@ -20,6 +20,14 @@ def opponent(match, user):
 
 def common(match, user):
     other = opponent(match, user)
+    player_tag, opponent_tag = tag(user), tag(other)
+    if match.source_kind == "tournament" and match.opponent_kind == "team":
+        from apps.registrations.models import Registration
+        names = dict(Registration.objects.filter(
+            tournament__slug=match.tournament_slug, user_id__in=[user.pk, other.pk]
+        ).values_list("user_id", "team_name"))
+        player_tag = names.get(user.pk) or player_tag
+        opponent_tag = names.get(other.pk) or opponent_tag
     competition = {
         "kind": match.source_kind,
         "competitionId": match.source_id,
@@ -30,8 +38,9 @@ def common(match, user):
         competition["tournamentSlug"] = match.tournament_slug
     return {
         "matchId": str(match.pk),
-        "player": {"participantId": str(user.pk), "displayTag": tag(user)},
-        "opponent": {"participantId": str(other.pk), "kind": "player", "displayTag": tag(other)},
+        "player": {"participantId": str(user.pk), "displayTag": player_tag},
+        "opponent": {"participantId": str(other.pk), "kind": match.opponent_kind,
+                     "displayTag": opponent_tag},
         "game": {"gameId": match.game_id, "name": match.game_name},
         "competition": competition,
         "venue": (
@@ -90,7 +99,11 @@ def dispute_state(match):
 
 
 def attention(match, user):
+    from apps.results.venue import is_venue_managed
+
     state = result_state(match)
+    if state in {"reportable", "awaiting-confirmation"} and is_venue_managed(match):
+        return "none"
     if state == "reportable":
         return "submit-result"
     if state == "awaiting-confirmation":
@@ -109,6 +122,12 @@ def match_item(match, user):
     data.update(
         {
             "lifecycleState": match.state,
+            "revision": str(match.revision),
+            "canControlLifecycle": bool(
+                match.source_kind == Match.Source.CHALLENGE
+                and match.has_participant(user)
+                and match.state in (Match.State.READY, Match.State.LIVE)
+            ),
             "checkInState": match.check_in_state,
             "resultState": result_state(match),
             "disputeState": dispute_state(match),

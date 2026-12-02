@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import PlayerProfile, User
 from apps.accounts.phone import normalize_iran_mobile
+from apps.rankings.models import PublicRankingIdentity
 
 _GAMER_TAG_RE = re.compile(r"^[A-Za-z0-9_.-]{3,24}$")
 
@@ -25,6 +26,15 @@ class OtpVerifySerializer(serializers.Serializer):
 
 
 class PrivatePlayerProfileSerializer(serializers.ModelSerializer):
+    public_username = serializers.SerializerMethodField()
+
+    def get_public_username(self, obj):
+        if not obj.gamer_tag:
+            return None
+        return PublicRankingIdentity.objects.filter(
+            user_id=obj.user_id, is_published=True,
+        ).values_list("username", flat=True).first()
+
     class Meta:
         model = PlayerProfile
         fields = [
@@ -34,6 +44,7 @@ class PrivatePlayerProfileSerializer(serializers.ModelSerializer):
             "bio",
             "interview_opt_in",
             "avatar_key",
+            "public_username",
         ]
         read_only_fields = ["avatar_key"]
 

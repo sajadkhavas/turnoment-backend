@@ -7,6 +7,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.avatars import profile_avatar
 from apps.games.models import Game
 from apps.gaming_centers.models import City
 
@@ -66,7 +67,11 @@ def ranking_row(row, position):
 
 def ranking_filters():
     games = list(Game.objects.filter(publication_state="published").order_by("slug"))
-    seasons = list(Season.objects.filter(is_published=True).order_by("-starts_at", "slug"))
+    from django.utils import timezone as season_clock
+    seasons = list(Season.objects.filter(
+        is_published=True,
+        starts_at__lte=season_clock.now(),
+    ).order_by("-starts_at", "slug"))
     regions = list(City.objects.filter(
         ranking_identities__is_published=True,
         ranking_identities__user__is_active=True,
@@ -106,6 +111,8 @@ class PublicRankingView(APIView):
         region = next((r for r in regions if r.slug == region_slug), None)
         if game is None or season is None or (region_slug and region is None):
             return Response({"detail": "Unknown ranking filter"}, status=400)
+        from .movement import latest_rank_event, page_movements
+        anchor = latest_rank_event(game, season, kind)
         rows = public_ratings(game, season, kind, region)
         count = rows.count()
         pages = max(1, math.ceil(count / PAGE_SIZE))
@@ -113,6 +120,10 @@ class PublicRankingView(APIView):
             return Response({"detail": "Page out of range"}, status=404)
         start = (page - 1) * PAGE_SIZE
         page_rows = list(rows[start:start + PAGE_SIZE])
+        movements = page_movements(
+            rows, game, season, kind, anchor,
+            page_rows, start, count,
+        )
         return Response({
             "schemaVersion": 1,
             "filters": {
@@ -133,7 +144,7 @@ class PublicRankingView(APIView):
                 "type": kind, "page": page,
             },
             "items": [
-                ranking_row(row, start + number + 1)
+                dict(ranking_row(row, start + number + 1), movement=movements.get(row.user_id, flat_movement()))
                 for number, row in enumerate(page_rows)
             ],
             "pagination": {
@@ -144,14 +155,33 @@ class PublicRankingView(APIView):
 
 
 def profile_snapshots(user):
+    from .movement import latest_rank_event, project_movements
+
     rows = list(public_ratings_for_user(user))
     snapshots = []
     for row in rows[:24]:
+        anchor = latest_rank_event(row.game, row.season, row.kind)
         visible = list(public_ratings(row.game, row.season, row.kind))
         rank = next(
             (i for i, candidate in enumerate(visible, 1) if candidate.user_id == user.pk),
             None,
         )
+        movement = flat_movement()
+
+        current = [
+            (r.user_id, r.rating, r.wins, r.played)
+            for r in visible
+        ]
+
+        if (
+            anchor
+            and latest_rank_event(row.game, row.season, row.kind) == anchor
+            and (row.user_id, row.rating, row.wins, row.played) in current
+        ):
+            movement = project_movements(
+                current, anchor
+            ).get(row.user_id, flat_movement())
+
         snapshots.append({
             "snapshotId": str(row.pk),
             "game": public_game(row.game),
@@ -163,7 +193,7 @@ def profile_snapshots(user):
             "ratingType": row.kind, "rating": row.rating, "rank": rank,
             "played": row.played, "wins": row.wins,
             "losses": row.losses, "draws": row.draws,
-            "movement": flat_movement(),
+            "movement": movement,
         })
     return snapshots
 
@@ -227,9 +257,104 @@ class PublicCompetitiveProfileView(APIView):
             "playerId": str(identity.user_id),
             "username": identity.username,
             "gamerTag": identity.user.player_profile.gamer_tag,
-            "avatarUrl": None,
+            "avatarUrl": (
+                identity.user.player_profile.avatar_key
+                if identity.user.player_profile.avatar_key.startswith("/api/v1/media/photos/")
+                else None
+            ),
             "city": public_city(identity.city),
             "publicBio": None,
             "competitiveSnapshots": profile_snapshots(identity.user),
             "recentResults": profile_recent_results(identity.user),
         })
+
+
+class PublicPlayerSearchView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        query = request.query_params.get("q", "").strip()
+        if not 1 <= len(query) <= 64:
+            return Response({"items": []})
+        players = PublicRankingIdentity.objects.filter(
+            is_published=True, user__is_active=True,
+            user__player_profile__gamer_tag__isnull=False,
+        ).exclude(user__player_profile__gamer_tag="").filter(
+            Q(username__icontains=query) | Q(user__player_profile__gamer_tag__icontains=query)
+        ).order_by("username")
+        rows = players.values_list(
+            "username", "user__player_profile__gamer_tag", "user__player_profile__avatar_key",
+        )
+        exact = list(rows.filter(username__iexact=query)[:1])
+        matches = list(rows.exclude(username__iexact=query)[:12 - len(exact)])
+        return Response({"items": [
+            {"username": username, "gamerTag": gamer_tag, "avatarUrl": profile_avatar(avatar_key)}
+            for username, gamer_tag, avatar_key in exact + matches
+        ]})
+
+
+
+class PublicEloHistoryView(PublicRankingView):
+    """Bounded public Elo history using existing ranking visibility rules."""
+
+    def get(self, request):
+        from apps.accounts.dashboard import _real_elo_history
+
+        base = super().get(request)
+
+        if base.status_code != 200:
+            return base
+
+        query = base.data["activeQuery"]
+        series = []
+
+        for item in base.data["items"][:3]:
+
+            scope = PlayerRating.objects.select_related("user").filter(
+                user_id=item["playerId"],
+                user__is_active=True,
+                user__ranking_identity__is_published=True,
+                user__ranking_identity__username=item["username"],
+                game__slug=query["game"],
+                game__publication_state="published",
+                season__slug=query["season"],
+                season__is_published=True,
+                kind=query["type"],
+            ).first()
+
+            if scope is None:
+                continue
+
+            history = _real_elo_history(
+                scope.user,
+                scope,
+                limit=12,
+            )
+
+            if len(history) < 2:
+                continue
+
+            if history[-1] != scope.rating:
+                continue
+
+            if scope.rating != item["rating"]:
+                continue
+
+            series.append({
+                "username": item["username"],
+                "gamerTag": item["gamerTag"],
+                "rank": item["rank"],
+                "rating": scope.rating,
+                "history": history,
+            })
+
+        response = Response({
+            "game": query["game"],
+            "season": query["season"],
+            "series": series,
+        })
+
+        response["Cache-Control"] = "no-store"
+
+        return response

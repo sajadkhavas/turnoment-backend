@@ -36,6 +36,7 @@ class Game(models.Model):
     description = models.TextField(validators=[MinLengthValidator(20), MaxLengthValidator(700)])
     platforms = models.JSONField(default=list)
     cover_image = models.CharField(max_length=2048, null=True, blank=True)
+    logo_url = models.URLField(max_length=2048, blank=True)
     hero_image = models.CharField(max_length=2048, null=True, blank=True)
     detail_version = models.CharField(max_length=80, default="1")
     seo_title = models.CharField(max_length=180, blank=True)

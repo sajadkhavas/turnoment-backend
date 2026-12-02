@@ -78,3 +78,12 @@ Production deploys must also pass Django's deployment checks against `config.set
 8. The phase owner must complete the GitHub registration/freeze steps in `PHASE_COMPLETION_PROTOCOL.md`.
 
 See `docs/` for architecture, contracts, engineering rules, registry and official-source audit.
+
+
+## مستندات فارسی پروژه
+
+- [تاریخچه توسعه](docs/CHANGELOG_FA.md)
+- [وضعیت Production](docs/PRODUCTION_STATUS_FA.md)
+- [نقشه راه](docs/ROADMAP_FA.md)
+- [راهنمای انتشار](docs/DEPLOYMENT_FA.md)
+- [هش سورس](docs/production-source.sha256)

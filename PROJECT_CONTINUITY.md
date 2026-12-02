@@ -1,3 +1,13 @@
+> آخرین گزارش معتبر: [تست و اصلاح نسخه اول](docs/handoffs/2026-10-21-v1-qa-finalization.md) — وضعیت QA، نه تأیید انتشار.
+
+> آخرین ادامهٔ کار: [مدیریت مستقل مسابقه و ثبت حضور توسط مرکز](docs/handoffs/2026-10-21-tournament-workspace.md) — نصب QA و آزمون PostgreSQL/مرورگر در انتظار است.
+
+> **DISPUTE ADMIN FOLLOW-UP — 2026-10-21:** Read [operator admin checkpoint](docs/handoffs/2026-10-21-dispute-admin.md). Admin command form added; PostgreSQL/real-case acceptance pending. No real decision executed.
+
+> **2026-10-21 ACTIONS / DISPUTE FOLLOW-UP:** Read [current follow-up](docs/handoffs/2026-10-21-actions-dispute-followup.md). Typed match actions and dispute entry implemented; real PostgreSQL/manual acceptance pending. Kavenegar/B99 unchanged.
+
+> **2026-10-21 SOURCE RECONCILIATION:** Read [source checkpoint](docs/handoffs/2026-10-21-source-reconciliation.md). Uploaded Windows changes are preserved on `sync/local-qa-20261021`; draft review and runtime acceptance remain pending. Do not overwrite the original Windows tree.
+
 # TURNOMENT — BACKEND PROJECT CONTINUITY CHECKPOINT
 
 > **MANDATORY FIRST READ FOR EVERY CHAT / AGENT / SESSION**
@@ -179,3 +189,39 @@ Required chain:
 10. record terminal documentation-alignment evidence in Issue #43 and close completed;
 11. keep Backend NEXT exactly `P02 — Games / Catalog Foundation`;
 12. keep runtime truth `FRONTEND MOCK / BACKEND PENDING` until an owning runtime phase actually ships the endpoint.
+
+
+## 2026-10-21 — Organizer finance and center panel
+See `docs/handoffs/2026-10-21-organizer-finance.md` for the authorized 10% capacity-based organizer fee, private prize receipts, operator review, center UI, validation and remaining work. Online gateway and full tournament bracket progression are not complete. Apply source package and pass PostgreSQL/local browser acceptance before merging.
+
+
+## 2026-10-21 — Resumed integration checkpoint
+Current continuation: `docs/handoffs/2026-10-21-integration-runtime-followup.md` (Exact NEXT). Organizer finance/center UI, real elimination brackets/B08 results/podium, team commands and frontend check-in are implemented. 83 SQLite tests and frontend quality passed; PostgreSQL/Windows browser acceptance still pending. Use Turnoment-Organizer-Update safe installer and gated verification before reviewing merge. Earlier organizer-finance handoff is historical; this follow-up supersedes its remaining-bracket/team/check-in list. No server, seed, worker or GitHub publication occurred.
+
+
+## 2026-10-24 — Moderated center and player photos
+See [secure photo handoff](docs/handoffs/2026-10-24-moderated-photos.md). Exact NEXT: install source package, run Verify-Local.ps1 -ApplyQaMigrations, then verify owner / independent operator / normal player flows in browser. PostgreSQL and browser verification remain pending locally.
+
+
+## 2026-10-25 — Admin operations and release readiness
+See [current handoff and Exact NEXT](docs/handoffs/2026-10-25-release-readiness.md). Previous photo package: user confirmed 215 PostgreSQL tests and migration PASS. This batch: admin-only photo/finance UI, private hosting status, container-derived local launcher, delivery retry and worker failure handling. New Windows/PostgreSQL/browser acceptance remains pending. Open policy-dependent features are explicitly listed; do not equate test PASS with a final release.
+
+
+## 2026-11-03 — Resume and launch audit
+Current handoff: [resume launch audit](docs/handoffs/2026-11-03-resume-launch-audit.md). User previously confirmed full Windows Release Verify and visible public gallery. Cover image diagnosis remains open. Live GitHub PR126/83 are still drafts at older heads. No actual gateway or Kavenegar sender found in current source. This batch adds clearer upload purpose, read-only QA snapshot and correct disabled-sender readiness. Exact NEXT: inspect Windows snapshot, reconcile code, browser acceptance, then target-specific server preparation.
+
+
+Latest production preparation (2026-11-04): docs/handoffs/2026-11-04-production-preparation.md
+Historical preparation note superseded below: server purchased; Windows automated verification passed; browser/provider/HTTPS acceptance remains pending.
+
+
+## 2026-11-04 — Latest user-confirmed checkpoint
+Current handoff: [local acceptance checkpoint](docs/handoffs/2026-11-04-local-acceptance-checkpoint.md). Windows full verification PASSED after POSIX-only test fix. Cover pending request approved by user; public card now displays image. DB/Redis/migrations/HTTP checks passed; no current published season. Target: tournomatch.ir, 94.184.45.76, Ubuntu 24, root, 2GB RAM; CPU unverified. ParsPack assigned hill.parspack.net and plateau.parspack.net; DNS propagation unverified. No server deployment or new GitHub push/merge. Exact NEXT: new four-player future QA tournament, inspect fee/10% commission/prizes before publishing, then complete browser lifecycle. Preserve existing dispute and records.
+
+
+## 2026-11-04 — Tournomatch brand and server transition
+Latest: docs/handoffs/2026-11-04-tournomatch-brand.md. Public brand is تورنو مچ / Tournomatch; remove legacy retailer SEO and unused commerce assets. Existing emblem retained with new code-rendered wordmark. User requests moving to server after this branding patch; prior Windows full verification passed. No deployment yet. Exact NEXT: install branding patch, inspect target host read-only, then deploy the consolidated source; provider acceptance remains open.
+
+
+## 2026-11-04 — Server prerequisites confirmed by user
+Latest host evidence: docs/handoffs/2026-11-04-server-prerequisites.md. Ubuntu24.04.5, 2 cores, 1.9GiB RAM, 45GB free, 2GiB swap; Python3.12.3, PG16, Redis PONG and nginx -t passed. DB/cache bind loopback only. Kernel reboot pending; app/HTTPS not deployed. Exact NEXT: transfer verified complete source to private new staging, install Node24 from verified official archive, then provision app and build.

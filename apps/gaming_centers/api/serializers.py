@@ -49,6 +49,8 @@ class CenterProfileSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
+        if "cover_image" in self.initial_data:
+            raise serializers.ValidationError("Use the moderated image upload for the cover.")
         if set(self.initial_data) - set(self.fields):
             raise serializers.ValidationError('Unknown profile fields.')
         instance = self.instance

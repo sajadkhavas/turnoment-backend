@@ -1,0 +1,52 @@
+:root {
+  --primary: #543cb0;
+  --secondary: #30226c;
+  --header-bg: #231946;
+  --header-color: #f1eaff;
+  --header-branding-color: #fff;
+  --breadcrumbs-bg: #392a69;
+  --breadcrumbs-fg: #eee6ff;
+  --link-fg: #5940a4;
+  --button-bg: #543cb0;
+  --default-button-bg: #39266e;
+}
+html[data-theme="dark"] { --link-fg: #c7b4ff; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] { --link-fg: #c7b4ff; }
+}
+body, input, select, textarea, button {
+  font-family: Tahoma, system-ui, sans-serif;
+}
+#header { box-sizing: border-box; gap: 12px; }
+#site-name a { font-weight: 700; }
+#content { min-inline-size: 0; }
+#changelist .results { overflow-x: auto; }
+#changelist-filter a { white-space: normal; overflow-wrap: anywhere; }
+.aligned .readonly { overflow-wrap: anywhere; }
+input[type="tel"], input[type="email"], input[type="url"], input[type="number"] {
+  direction: ltr;
+  text-align: start;
+}
+@media (max-width: 767px) {
+  #header { flex-wrap: wrap; padding: 12px 16px; }
+  #user-tools { white-space: normal; line-height: 2; margin: 0; }
+  #content { padding-inline: 12px; }
+  div.breadcrumbs { white-space: normal; overflow-wrap: anywhere; padding-inline: 12px; }
+  #changelist, #changelist-form, #changelist .results { min-inline-size: 0; max-inline-size: 100%; }
+  #changelist .results { overflow-x: auto; }
+  #result_list th, #result_list td { padding: 10px; }
+  #changelist #toolbar form #searchbar { min-inline-size: 0; max-inline-size: 100%; }
+  .change-form .aligned .form-row { overflow-wrap: anywhere; }
+  .change-form .aligned input:not([type="checkbox"]):not([type="radio"]),
+  .change-form .aligned select, .change-form .aligned textarea {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+  }
+  .change-form .inline-group .tabular { overflow-x: auto; }
+  .submit-row { flex-wrap: wrap; gap: 8px; }
+  .submit-row input, .submit-row a, #toolbar input[type="submit"], .actions button {
+    box-sizing: border-box;
+    min-block-size: 44px;
+  }
+  .login #container { width: min(100%, 420px); min-width: 0; box-sizing: border-box; }
+}
