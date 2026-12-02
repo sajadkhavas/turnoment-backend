@@ -193,6 +193,8 @@ def apply_b08_event(event_id):
 
     source = FinalizedResultEvent.objects.select_related("match").get(pk=event_id)
     match = source.match
+    if match.opponent_kind == "team":
+        raise ValidationError("Team results cannot be applied as individual player ratings")
     if match.state != Match.State.COMPLETED:
         raise ValidationError("B08 match is not currently finalized")
     if (
@@ -218,7 +220,10 @@ def drain_b08_events(limit=100):
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValidationError("Invalid drain limit")
     consumed = 0
-    events = FinalizedResultEvent.objects.order_by("finalized_at", "id")
+    # Team captains represent teams; never award personal Elo for a team result.
+    events = FinalizedResultEvent.objects.exclude(match__opponent_kind="team").order_by(
+        "finalized_at", "id"
+    )
     for source in events.iterator(chunk_size=100):
         if not AppliedMatchEvent.objects.filter(source_event_id=source.pk).exists():
             apply_b08_event(source.pk)

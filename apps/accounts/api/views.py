@@ -1,8 +1,9 @@
 from django.contrib.auth import login, logout
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.status import (
@@ -24,6 +25,7 @@ from apps.accounts.exceptions import (
 )
 from apps.accounts.models import PlayerProfile
 from apps.accounts.otp import OtpDeliveryUnavailable
+from apps.accounts.publication import publish_completed_profile
 from apps.accounts.services import issue_login_otp, verify_login_otp
 
 from .serializers import (
@@ -127,11 +129,21 @@ class MeProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request):
-        profile, _ = PlayerProfile.objects.get_or_create(user=request.user)
-        serializer = PrivatePlayerProfileSerializer(profile, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
         try:
-            serializer.save()
+            with transaction.atomic():
+                profile, _ = PlayerProfile.objects.select_for_update().get_or_create(user=request.user)
+                serializer = PrivatePlayerProfileSerializer(profile, data=request.data, partial=True)
+                serializer.is_valid(raise_exception=True)
+                profile = serializer.save()
+                if request.data.get("publish_on_completion") is True:
+                    errors = {}
+                    if not profile.gamer_tag:
+                        errors["gamer_tag"] = "لقب بازیکن را وارد کن."
+                    if not profile.display_name.strip():
+                        errors["display_name"] = "نام نمایشی را وارد کن."
+                    if errors:
+                        raise ValidationError(errors)
+                    publish_completed_profile(profile)
         except IntegrityError:
             return _error(
                 "gamer_tag_conflict",

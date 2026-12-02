@@ -1,5 +1,6 @@
 from django.urls import path
 
+from ..host_tracking import MyHostApplicationsView
 from .views import (
     CenterDetailView,
     CenterDirectoryView,
@@ -17,6 +18,7 @@ from .views import (
 app_name = "gaming_centers"
 
 urlpatterns = [
+    path("me/host-applications/", MyHostApplicationsView.as_view(), name="host-tracking"),
     path("centers/", CenterDirectoryView.as_view(), name="list"),
     path("centers/<slug:public_id>/", CenterDetailView.as_view(), name="detail"),
     path("host-applications/", HostApplicationView.as_view(), name="host-create"),

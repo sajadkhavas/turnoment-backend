@@ -1,6 +1,8 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex, OpClass
+from django.db.models.functions import Upper
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateTimeRangeField, RangeBoundary, RangeOperators
 from django.db import models
@@ -56,6 +58,7 @@ class PublicRankingIdentity(models.Model):
     )
 
     class Meta:
+        indexes = [GinIndex(OpClass(Upper("username"), name="gin_trgm_ops"), name="public_user_search_gin")]
         constraints = [
             models.CheckConstraint(
                 condition=Q(username__regex=r"^[a-z0-9][a-z0-9_-]{1,63}$"),

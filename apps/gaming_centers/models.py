@@ -123,6 +123,10 @@ class HostApplication(models.Model):
         REJECTED = "rejected", "Rejected"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    provisioned_center = models.ForeignKey(
+        GamingCenter, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="host_applications",
+    )
     venue_name = models.CharField(max_length=120)
     manager_name = models.CharField(max_length=120)
     phone = models.CharField(max_length=13)

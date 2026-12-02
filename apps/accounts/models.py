@@ -1,6 +1,8 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex, OpClass
+from django.db.models.functions import Upper
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.db import models
 from django.db.models import Q
@@ -51,6 +53,7 @@ class PlayerProfile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        indexes = [GinIndex(OpClass(Upper("gamer_tag"), name="gin_trgm_ops"), name="player_tag_search_gin")]
         constraints = [
             models.UniqueConstraint(
                 Lower("gamer_tag"),

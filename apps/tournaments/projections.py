@@ -101,12 +101,14 @@ def _date_match(t, day, now):
 
 
 def discovery(query):
+    from .public import public_tournaments
+
     # Keep pagination/filtering on PostgreSQL; never hydrate the full tournament table.
     # Facets stream distinct metadata rows, keeping only the supported top 100 identities.
     games = {}
     cities = {}
     city_variants = {}
-    metadata_rows = Tournament.objects.values(
+    metadata_rows = public_tournaments().values(
         "game_key", "game_slug", "game_name", "center_city", "center_meta"
     ).distinct()
     for row in metadata_rows.iterator(chunk_size=1000):
@@ -124,7 +126,7 @@ def discovery(query):
         if query.get("city") == city_id:
             city_variants[(city, repr(sorted(metadata.items())))] = (city, metadata)
 
-    qs = Tournament.objects.all()
+    qs = public_tournaments()
     if query.get("game"):
         qs = qs.filter(game_key=query["game"])
     if query.get("city"):
@@ -176,7 +178,7 @@ def discovery(query):
     desired = query.get("status")
     if desired:
         eligible = (
-            Q(entry_fee=0)
+            (Q(entry_fee=0) | Q(commission_state="paid"))
             & Q(lifecycle__in=[Tournament.Lifecycle.OPEN, Tournament.Lifecycle.FILLING])
             & Q(registered_count__lt=F("capacity"))
             & (
@@ -189,10 +191,13 @@ def discovery(query):
         elif desired == "filling":
             qs = qs.filter(eligible, lifecycle=Tournament.Lifecycle.FILLING)
         elif desired == "upcoming":
-            qs = qs.filter(entry_fee=0, lifecycle=Tournament.Lifecycle.UPCOMING)
+            qs = qs.filter(
+                Q(entry_fee=0) | Q(commission_state="paid"),
+                lifecycle=Tournament.Lifecycle.UPCOMING
+            )
         elif desired == "closed":
             qs = qs.exclude(
-                Q(entry_fee__gt=0)
+                (Q(entry_fee__gt=0) & ~Q(commission_state="paid"))
                 | Q(lifecycle=Tournament.Lifecycle.UPCOMING)
                 | eligible
             )
@@ -254,7 +259,7 @@ def bracket_preview(t):
                 if reg is None:
                     return None
                 return {
-                    "participantId": str(reg.id), "gamerTag": gamer_tag(reg),
+                    "participantId": str(reg.id), "gamerTag": reg.team_name or gamer_tag(reg),
                     "seed": None, "score": score
                 }
 
@@ -271,6 +276,10 @@ def bracket_preview(t):
         state = "live" if "live" in states else (
             "completed" if states and all(s == "completed" for s in states) else "seeded"
         )
+    if t.organizer_center_id and projected:
+        from apps.brackets.organizer import standings
+        state = ("completed" if standings(t)["complete"]
+                 else "live" if "live" in states else "seeded")
     return {
         "state": state, "formatLabel": t.bracket_format_label,
         "participantCount": t.registered_count, "rounds": projected
@@ -310,6 +319,11 @@ def detail(t):
         "formatLabel": t.format_label, "bracketFormatLabel": t.bracket_format_label,
         "capacity": capacity(t), "entryFee": money(t.entry_fee),
         "fixedPrize": money(t.fixed_prize),
+        "organizerPayment": ({
+            "currency": "TOMAN", "prizes": t.prize_plan, "terms": t.organizer_terms,
+            "teamSize": t.team_size, "capacityUnit": "teams" if t.mode == "team" else "players",
+            "entryCollection": "center", "prizePayer": "center",
+        } if t.organizer_center_id else None),
         "ruleset": {
             "id": t.ruleset_key, "version": t.rules_version, "rules": t.rules
         },

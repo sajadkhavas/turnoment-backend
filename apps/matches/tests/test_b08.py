@@ -511,3 +511,196 @@ def test_dispute_replay_with_non_string_statement_is_controlled_validation(match
         )
         assert repeated["outcome"] == "validation_error"
     assert Dispute.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_result_actions_follow_authoritative_dispute_state(match, players):
+    a, b, outsider = players
+    client = APIClient()
+    client.force_authenticate(user=a)
+    assert client.get(result_url(match)).data["canCreateDispute"] is False
+    submit_score(match.pk, a, str(match.revision), 3, 1, "dispute-entry-proof")
+    match.refresh_from_db()
+    for user, can_confirm in ((a, False), (b, True)):
+        client.force_authenticate(user=user)
+        page = client.get(result_url(match)).data
+        assert page["canCreateDispute"] is True
+        assert page["canConfirmResult"] is can_confirm
+    client.force_authenticate(user=outsider)
+    assert client.get(result_url(match)).status_code == 404
+    client.force_authenticate(user=b)
+    created = client.post(
+        dispute_url(match),
+        {"revision": str(match.revision), "reason": "incorrect-score",
+         "statement": "The reported score is incorrect and requires review."},
+        format="json", HTTP_IDEMPOTENCY_KEY="dispute-entry-open",
+    )
+    assert created.status_code == 200
+    assert created.data["outcome"] == "accepted"
+    page = client.get(result_url(match)).data
+    assert page["submissionState"] == "disputed"
+    assert page["canCreateDispute"] is False
+    assert page["canConfirmResult"] is False
+
+
+@pytest.mark.django_db
+def test_admin_dispute_commands_use_services_and_record_audit(match, players):
+    from django.contrib.admin.models import LogEntry
+    from django.test import Client
+    from django.urls import reverse
+
+    a, b, _ = players
+    submit_score(match.pk, a, str(match.revision), 3, 1, "admin-dispute-result")
+    match.refresh_from_db()
+    api = APIClient()
+    api.force_authenticate(user=b)
+    response = api.post(dispute_url(match), {
+        "revision": str(match.revision), "reason": "incorrect-score",
+        "statement": "The score needs a platform operator review.",
+    }, format="json", HTTP_IDEMPOTENCY_KEY="admin-dispute-open")
+    dispute = Dispute.objects.get(pk=response.data["dispute"]["disputeId"])
+    operator = User.objects.create_superuser(phone="09121234099", password="test-admin-password")
+    client = Client()
+    client.force_login(operator)
+    url = reverse("admin:disputes_dispute_change", args=[dispute.pk])
+    page = client.get(url)
+    assert page.status_code == 200
+    assert b"quarantined_bytes" not in page.content
+    inline = {"evidence-TOTAL_FORMS": "0", "evidence-INITIAL_FORMS": "0",
+              "evidence-MIN_NUM_FORMS": "0", "evidence-MAX_NUM_FORMS": "0"}
+    assert client.post(url, {
+        **inline, "operation": "review", "operator_note": "", "_save": "Save",
+    }).status_code == 302
+    dispute.refresh_from_db()
+    assert dispute.status == "under-review"
+    assert LogEntry.objects.filter(object_id=str(dispute.pk)).count() == 1
+    missing = client.post(url, {
+        **inline, "operation": "rejected", "operator_note": "", "_save": "Save",
+    })
+    assert missing.status_code == 200
+    assert FinalizedResultEvent.objects.filter(match=match).count() == 0
+    finished = client.post(url, {
+        **inline, "operation": "rejected",
+        "operator_note": "Existing reported score verified for this test.",
+        "_save": "Save",
+    })
+    assert finished.status_code == 302
+    dispute.refresh_from_db()
+    match.refresh_from_db()
+    assert dispute.status == "resolved" and dispute.decision == "rejected"
+    assert match.state == "completed"
+    assert FinalizedResultEvent.objects.filter(match=match).count() == 1
+    assert LogEntry.objects.filter(object_id=str(dispute.pk)).count() == 2
+    replay = client.post(url, {
+        **inline, "operation": "voided", "operator_note": "Attempt to change a resolved decision.",
+        "_save": "Save",
+    })
+    assert replay.status_code == 403
+    assert FinalizedResultEvent.objects.filter(match=match).count() == 1
+
+
+@pytest.mark.django_db
+def test_non_operator_cannot_access_dispute_admin(players):
+    from django.test import Client
+    from django.urls import reverse
+
+    a, _, _ = players
+    a.is_staff = True
+    a.save(update_fields=["is_staff"])
+    client = Client()
+    client.force_login(a)
+    response = client.get(reverse("admin:disputes_dispute_changelist"))
+    assert response.status_code == 302
+
+
+@pytest.mark.django_db
+def test_void_bound_challenge_releases_active_pair(match, players):
+    from apps.challenges.models import Challenge
+    from apps.disputes.services import create_dispute
+
+    a, b, operator = players
+    low, high = sorted([str(a.pk), str(b.pk)])
+    challenge = Challenge.objects.create(
+        challenger=a, opponent=b, pair_low=low, pair_high=high,
+        game_id="fc", game_name="EA FC", format_id="solo", format_label="1v1",
+        state="accepted", match_id=str(match.pk), expires_at=timezone.now() + timedelta(days=1),
+    )
+    match.source_id = str(challenge.pk)
+    match.save(update_fields=["source_id"])
+    submit_score(match.pk, a, str(match.revision), 4, 1, "score-void-bound-123")
+    match.refresh_from_db()
+    created = create_dispute(
+        match.pk, b, str(match.revision), "no-show",
+        "The match did not take place and should be voided.", "dispute-void-bound-123",
+    )
+    operator.is_staff = operator.is_superuser = True
+    operator.save(update_fields=["is_staff", "is_superuser"])
+    resolve_dispute(created["dispute"]["disputeId"], operator,
+                    decision="voided", summary="Reviewed and verified cancellation")
+    challenge.refresh_from_db()
+    assert challenge.state == "completed" and challenge.final_outcome == "void"
+    assert not FinalizedResultEvent.objects.filter(match=match).exists()
+    next_challenge = Challenge.objects.create(
+        challenger=a, opponent=b, pair_low=low, pair_high=high,
+        game_id="fc", game_name="EA FC", format_id="solo", format_label="1v1",
+        expires_at=timezone.now() + timedelta(days=1),
+    )
+    assert next_challenge.state == "pending"
+
+
+@pytest.mark.django_db
+def test_only_hosting_center_can_publish_in_person_result(match, players):
+    from apps.gaming_centers.models import CenterMembership, City, GamingCenter
+    from apps.tournaments.tests.test_b05 import make_tournament
+
+    a, b, manager = players
+    city = City.objects.create(slug="karaj-venue", name="کرج")
+    venue = GamingCenter.objects.create(public_id="venue-home", name="Home", city=city)
+    other = GamingCenter.objects.create(public_id="venue-other", name="Other", city=city)
+    CenterMembership.objects.create(center=venue, user=manager, role=CenterMembership.Role.MANAGER)
+    CenterMembership.objects.create(center=other, user=b, role=CenterMembership.Role.OWNER)
+    tournament = make_tournament(center_key=venue.public_id)
+    Match.objects.filter(pk=match.pk).update(
+        source_kind=Match.Source.TOURNAMENT, tournament_slug=tournament.slug,
+        venue_id=other.public_id,
+    )
+
+    def client(user):
+        instance = APIClient()
+        instance.force_authenticate(user)
+        return instance
+
+    queue = "/api/v1/me/venue-results/"
+    assert client(a).get(queue).data == {"items": [], "canManage": False}
+    assert client(b).get(queue).data == {"items": [], "canManage": True}
+    hosting = client(manager)
+    assert [item["id"] for item in hosting.get(queue).data["items"]] == [str(match.pk)]
+
+    url = result_url(match)
+    assert client(a).get(url).data["submissionState"] == "unavailable"
+    assert client(a).post(
+        url, {"revision": str(match.revision), "playerScore": 3, "opponentScore": 1},
+        format="json", HTTP_IDEMPOTENCY_KEY="player-attempt",
+    ).status_code == 403
+    assert client(a).post(
+        url + "confirm/", {"revision": str(match.revision)}, format="json",
+    ).status_code == 403
+
+    def write(key):
+        return f"/api/v1/venue-results/{key}/{match.pk}/"
+    score = {"revision": str(match.revision), "scoreA": 3, "scoreB": 1}
+    options = {"format": "json", "HTTP_IDEMPOTENCY_KEY": "center-attempt"}
+    assert client(b).post(write(other.public_id), score, **options).status_code == 403
+    assert hosting.post(write(venue.public_id), {**score, "revision": "0"}, **options).data[
+        "outcome"
+    ] == "stale"
+    assert hosting.post(write(venue.public_id), {**score, "scoreB": 3}, **options).data[
+        "outcome"
+    ] == "validation_error"
+    first = hosting.post(write(venue.public_id), score, **options)
+    assert first.data["outcome"] == "finalized"
+    assert hosting.post(write(venue.public_id), score, **options).data == first.data
+    assert FinalizedResultEvent.objects.filter(match=match).count() == 1
+    assert MatchResult.objects.get(match=match).confirmed_by_id == manager.pk
+    assert client(b).get(url).data["finalResult"]["playerScore"] == 1
+    assert hosting.get(queue).data["items"] == []
